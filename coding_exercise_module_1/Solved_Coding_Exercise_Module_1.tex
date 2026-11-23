@@ -1,0 +1,247 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[table]{xcolor}
+\usepackage{listings}
+\usepackage[expansion=false]{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{navy}{HTML}{17365D}
+\definecolor{lightblue}{HTML}{EAF2F8}
+\definecolor{codegray}{HTML}{F5F5F5}
+\definecolor{codegreen}{HTML}{2E7D32}
+
+\hypersetup{pdftitle={Solved Coding Exercise Module 1}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\renewcommand{\arraystretch}{1.2}
+
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codegray},
+  keywordstyle=\color{navy}\bfseries,
+  commentstyle=\color{codegreen},
+  stringstyle=\color{purple},
+  showstringspaces=false,
+  frame=single,
+  rulecolor=\color{black!15},
+  breaklines=true,
+  columns=fullflexible
+}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{navy} Estimating the Effect of Internships on Starting Salary}\par
+  \vspace{0.35em}
+  {\large Solved Coding Exercise --- Module 1}\par
+\end{center}
+
+\vspace{0.5em}
+\hrule
+\vspace{0.8em}
+
+\textbf{Objective.} Estimate the average treatment effect (ATE) of completing an internship
+($T=1$) on starting salary $Y$, using observational data from 50,000 graduates. Academic
+performance $Z$ takes the values Low, Medium, and High.
+
+\section{Naive estimation}
+
+The data are loaded and previewed with Pandas:
+
+\begin{lstlisting}
+from pathlib import Path
+import pandas as pd
+
+data_path = Path(__file__).with_name("internship_salary_data.csv")
+data = pd.read_csv(data_path)
+print(data.head())
+\end{lstlisting}
+
+The naive estimate is the unadjusted difference in sample means:
+
+\[
+\widehat{\mathrm{ATE}}_{\mathrm{naive}}
+= \widehat{E}[Y\mid T=1]-\widehat{E}[Y\mid T=0].
+\]
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Internship status & Sample size & Mean starting salary \\
+\midrule
+$T=1$ (internship)    & 19,081 & \$46,589.00 \\
+$T=0$ (no internship) & 30,919 & \$37,384.30 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Therefore,
+
+\[
+\widehat{\mathrm{ATE}}_{\mathrm{naive}}
+= 46{,}589.00-37{,}384.30
+= \boxed{\$9{,}204.70}.
+\]
+
+If this difference were interpreted causally, the conclusion would be: \emph{completing an
+internship increases a graduate's expected starting salary by approximately \$9,204.70, on
+average.} This interpretation implicitly assumes unconditional exchangeability (no
+confounding):
+
+\[
+(Y(1),Y(0))\;\perp\!\!\!\perp\;T.
+\]
+
+In an observational study, this assumption is generally implausible because students select
+into internships and may differ systematically from students who do not complete one.
+
+\section{Identifying bias with a causal DAG}
+
+The domain information implies that academic performance affects both internship participation
+and starting salary. The causal effect of interest is represented by the arrow from internship
+to salary.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{internship_salary_dag.png}
+  \caption{Causal DAG for academic performance, internship participation, and starting salary.}
+\end{figure}
+
+The path
+
+\[
+T \leftarrow Z \rightarrow Y
+\]
+
+is an open backdoor path. It creates a noncausal association between internship participation
+and salary. A valid adjustment set is therefore
+
+\[
+\boxed{\mathcal{Z}=\{\text{academic performance}\}}.
+\]
+
+Conditioning on academic performance blocks the backdoor path. Assuming the DAG is correct and
+there are no additional unmeasured common causes, conditional ignorability holds:
+
+\[
+(Y(1),Y(0))\;\perp\!\!\!\perp\;T\mid Z.
+\]
+
+Academic performance is a pre-treatment confounder, not a mediator or collider, so adjusting
+for it is appropriate.
+
+\section{Computing the adjusted ATE}
+
+The backdoor adjustment estimator is
+
+\[
+\widehat{\mathrm{ATE}}_{\mathrm{adj}}
+= \sum_z
+\left(
+\widehat{E}[Y\mid T=1,Z=z]
+-\widehat{E}[Y\mid T=0,Z=z]
+\right)\widehat{P}(Z=z).
+\]
+
+\subsection*{3.1 Sample probabilities}
+
+For each level, $\widehat{P}(Z=z)=n_z/n$:
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Academic performance & Count $n_z$ & $\widehat{P}(Z=z)$ \\
+\midrule
+Low    & 15,059 & 0.30118 \\
+Medium & 25,015 & 0.50030 \\
+High   &  9,926 & 0.19852 \\
+\midrule
+Total  & 50,000 & 1.00000 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{3.2 Conditional means and weighted effects}
+
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+$z$ & $\widehat{E}[Y\mid T=0,z]$ & $\widehat{E}[Y\mid T=1,z]$
+& Difference & Weighted difference \\
+\midrule
+Low    & \$29,980.41 & \$34,951.07 & \$4,970.66 & \$1,497.06 \\
+Medium & \$40,014.87 & \$45,058.86 & \$5,043.99 & \$2,523.51 \\
+High   & \$50,037.72 & \$55,033.19 & \$4,995.48 &   \$991.70 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The weighted contributions sum to
+
+\[
+\widehat{\mathrm{ATE}}_{\mathrm{adj}}
+=1{,}497.06+2{,}523.51+991.70
+=\boxed{\$5{,}012.28}.
+\]
+
+The essential Pandas calculation is:
+
+\begin{lstlisting}
+probabilities = data["academic_performance"].value_counts(normalize=True)
+
+means = (
+    data.groupby(["academic_performance", "internship"])["starting_salary"]
+        .mean()
+        .unstack("internship")
+)
+
+subgroup_effect = means[1] - means[0]
+adjusted_ate = (subgroup_effect * probabilities).sum()
+\end{lstlisting}
+
+\subsection*{3.3 Comparison and interpretation}
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Estimator & Estimated effect \\
+\midrule
+Naive ATE & \$9,204.70 \\
+Adjusted ATE & \$5,012.28 \\
+Difference & \$4,192.43 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The naive estimate is about \$4,192.43 larger than the adjusted estimate. This is consistent
+with positive confounding: higher-performing students are more likely to complete internships
+and also tend to earn more even without an internship. The naive comparison incorrectly
+attributes some of that academic-performance advantage to the internship.
+
+After adjustment, completing an internship is estimated to increase starting salary by
+approximately \textbf{\$5,012.28 on average}. This estimate can be interpreted causally if the
+assumed DAG is correct and the standard identification assumptions hold:
+
+\begin{itemize}
+  \item \textbf{Conditional exchangeability:} no unmeasured confounding remains after adjusting
+        for academic performance.
+  \item \textbf{Positivity:} at every academic-performance level, students occur in both
+        internship groups. The observed data satisfy this requirement.
+  \item \textbf{Consistency/SUTVA:} each student's observed outcome under their actual internship
+        status equals the corresponding potential outcome, with no relevant interference or
+        hidden treatment versions.
+\end{itemize}
+
+The adjusted value remains an estimate rather than guaranteed proof of the true causal effect;
+its causal validity depends on these assumptions.
+
+\end{document}

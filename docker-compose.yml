@@ -1,0 +1,14 @@
+services:
+  jupyter:
+    build: .
+    image: causalai-test
+    container_name: causalai-jupyter
+    init: true
+    ports:
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - .:/workspace
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      HOME: /tmp
+      JUPYTER_RUNTIME_DIR: /tmp/jupyter-runtime
