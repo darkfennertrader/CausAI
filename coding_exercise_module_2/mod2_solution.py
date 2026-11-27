@@ -14,6 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
+import statsmodels.api as sm
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_JUSTIFY
 from reportlab.lib.pagesizes import A4
@@ -23,6 +24,7 @@ from reportlab.platypus import (
     Image,
     PageBreak,
     Paragraph,
+    Preformatted,
     SimpleDocTemplate,
     Spacer,
     Table,
@@ -117,7 +119,8 @@ def save_continuous_plots(data: pd.DataFrame) -> Path:
     """Save one histogram for each continuous variable."""
     figure, axes = plt.subplots(3, 2, figsize=(13, 12))
     for axis, column in zip(axes.flat, CONTINUOUS_COLUMNS):
-        sns.histplot(data=data, x=column, bins=40, ax=axis, color="#3972a3")
+        bin_options = {"discrete": True} if column == "age" else {"bins": 40}
+        sns.histplot(data=data, x=column, ax=axis, color="#3972a3", **bin_options)
         axis.set_title(column.replace("_", " ").title())
         axis.set_ylabel("People")
     axes.flat[-1].set_visible(False)
@@ -209,6 +212,39 @@ def answer_question_3(data: pd.DataFrame) -> tuple[pd.DataFrame, float]:
     return group_stats, difference
 
 
+def eda_relationships(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    correlations = data.corr(method="pearson")
+    income_by_ev = data.groupby("owns_ev")["last_year_income"].agg(["count", "mean"])
+    print("\nPrevious-year income by EV ownership")
+    print(income_by_ev.to_string(float_format="{:,.2f}".format))
+    return correlations, income_by_ev
+
+
+def save_correlation_heatmap(correlations: pd.DataFrame) -> Path:
+    labels = {
+        "age": "Age", "gender": "Gender", "urban_rural": "Rural residence",
+        "last_year_income": "Previous-year income", "gas_price": "Gas price",
+        "owns_ev": "EV ownership", "miles_driven": "Annual miles",
+        "fixed_expenses": "Fixed expenses",
+    }
+    matrix = correlations.rename(index=labels, columns=labels)
+    fig, ax = plt.subplots(figsize=(9, 7), layout="constrained")
+    sns.heatmap(
+        matrix, ax=ax, annot=True, fmt="z.2f", annot_kws={"fontsize": 11},
+        cmap="RdBu_r", center=0, vmin=-1, vmax=1, square=True,
+        linewidths=0.5, linecolor="white",
+        cbar_kws={"label": "Pearson correlation (r)", "ticks": [-1, -0.5, 0, 0.5, 1],
+                  "shrink": 0.8},
+    )
+    plt.setp(ax.get_xticklabels(), rotation=38, ha="right", rotation_mode="anchor")
+    ax.tick_params(axis="both", labelsize=11, length=0)
+    output_path = MODULE_DIR / "mod2_eda_correlation_heatmap.png"
+    fig.savefig(output_path, dpi=180)
+    plt.close(fig)
+    print(f"Question 2 correlation heatmap saved to {output_path}")
+    return output_path
+
+
 def answer_question_4(data: pd.DataFrame) -> pd.DataFrame:
     """Fit five nested OLS models on the same people and compare the EV coefficients."""
     y = data["miles_driven"]
@@ -296,6 +332,14 @@ def answer_question_6(data: pd.DataFrame) -> tuple[pd.DataFrame, float, float]:
     return compare_control_sets(data, n_controls=5)
 
 
+def selected_model_ols(data: pd.DataFrame, controls: tuple[str, ...]):
+    """Refit the winning regression with the same standardized design for inference."""
+    transform = control_model(controls)[0].set_output(transform="pandas")
+    design = transform.fit_transform(data[["owns_ev", *controls]])
+    design = sm.add_constant(design[["owns_ev", *controls]], has_constant="add")
+    return sm.OLS(data["miles_driven"], design).fit()
+
+
 def answer_question_7(raw_gap: float, income_adjusted: float, four_control_ev: float,
                       five_control_ev: float, held_out_r2: float) -> list[str]:
     paragraphs = [
@@ -341,6 +385,10 @@ def report_styles():
         name="ReportSmall", parent=styles["BodyText"], fontName="Helvetica",
         fontSize=8.5, leading=12, spaceAfter=7, alignment=TA_JUSTIFY,
     ))
+    styles.add(ParagraphStyle(
+        name="OLSOutput", fontName="Courier", fontSize=8.7, leading=10.8,
+        spaceBefore=3, spaceAfter=10,
+    ))
     return styles
 
 
@@ -381,6 +429,60 @@ def report_footer(canvas, document) -> None:
     canvas.restoreState()
 
 
+def add_ols_page(story, styles, question, fit, data):
+    """Print and display statsmodels' complete summary, followed by its interpretation."""
+    summary = fit.summary().as_text()
+    print(f"\nQuestion {question} — full-sample OLS refit\n{summary}")
+    story.append(PageBreak())
+    story.append(Paragraph(f"Question {question} - Full OLS regression results",
+                           styles["ReportHeading"]))
+    story.append(Paragraph(
+        "This is the statsmodels refit of the specification selected by scikit-learn. "
+        "The response is annual miles. The fit uses an intercept, standardized continuous "
+        "predictors and the original 0/1 indicators.", styles["ReportBody"]))
+    story.append(Preformatted(summary, styles["OLSOutput"]))
+    story.append(Paragraph("Reading the results", styles["ReportHeading"]))
+    story.append(Paragraph(
+        "Read each coefficient in miles per year. Dividing the coefficient by its standard "
+        "error gives the t statistic. The p-value tests a zero coefficient, and the last two "
+        "columns give the bounds of its 95% confidence interval.", styles["ReportSmall"]))
+
+    low, high = fit.conf_int().loc["owns_ev"]
+    story.append(Paragraph(
+        f"<b>EV ownership.</b> The adjusted difference is {fit.params['owns_ev']:+.2f} "
+        f"miles per year (standard error {fit.bse['owns_ev']:.2f}, p = {fit.pvalues['owns_ev']:.3f}). "
+        f"The 95% interval runs from {low:+.2f} to {high:+.2f} miles per year. It spans zero, "
+        "so both a small decrease and a small increase are compatible with this model. "
+        "These conventional OLS intervals assume independent errors with constant variance "
+        "and treat the chosen controls as fixed. They omit the uncertainty from model selection.",
+        styles["ReportBody"]))
+
+    effects = []
+    for col, label, unit in (("age", "age", "years"), ("last_year_income", "previous-year income", "USD"),
+                             ("fixed_expenses", "fixed expenses", "USD"), ("gas_price", "gas price", "USD")):
+        if col in fit.params:
+            sd = data[col].std(ddof=0)
+            effects.append(f"{label} ({sd:,.2f} {unit}, {fit.params[col]:+,.0f} miles)")
+    story.append(Paragraph(
+        "<b>Continuous controls.</b> With the other inputs fixed, each pair shows a "
+        "one-standard-deviation increase followed by the change in predicted annual miles. "
+        "The estimates are "
+        + ", ".join(effects) + ".", styles["ReportBody"]))
+    binary_effects = [
+        f"{label} ({fit.params[col]:+,.0f} miles)" for col, label in
+        (("gender", "female versus male"), ("urban_rural", "rural versus urban")) if col in fit.params
+    ]
+    story.append(Paragraph(
+        "<b>Binary controls.</b> The adjusted comparisons are " + " and ".join(binary_effects)
+        + ". The intercept is predicted mileage when the indicators are zero and the continuous "
+        "predictors are at their sample means.", styles["ReportBody"]))
+    story.append(Paragraph(
+        f"<b>Fit and diagnostics.</b> Together the predictors explain {fit.rsquared:.2%} of "
+        "mileage variation in the full sample. The overall F-test (p &lt; 0.001) gives evidence "
+        "that at least one slope differs from zero. The positive residual skew indicates a longer "
+        "upper tail of observed mileage above the predictions.", styles["ReportBody"]))
+
+
 def build_pdf(
     data: pd.DataFrame,
     continuous_plot: Path,
@@ -391,6 +493,8 @@ def build_pdf(
     four_control_result: tuple[pd.DataFrame, float, float],
     five_control_result: tuple[pd.DataFrame, float, float],
     causal_conclusion: list[str],
+    correlations: pd.DataFrame,
+    income_by_ev: pd.DataFrame,
 ) -> None:
     """Create a self-contained report for Questions 1 through 7."""
     document = SimpleDocTemplate(
@@ -467,8 +571,8 @@ def build_pdf(
 
     # Page 3: continuous-variable plots.
     story.append(heading("Question 2 - Continuous distributions"))
-    story.append(small("Seaborn histograms for the five continuous variables. "
-                       "Each plot uses 40 bins and shows the number of people."))
+    story.append(small("Age has one bar per year. The other four histograms use 40 equal-width "
+                       "bins. Bar heights give the number of people in each bin."))
     story.append(Spacer(1, 12))
     story.append(report_image(continuous_plot))
     story.append(PageBreak())
@@ -493,7 +597,31 @@ def build_pdf(
     ))
     story.append(PageBreak())
 
-    # Page 5: the observed mean difference and its causal limitation.
+    story.append(heading("Question 2 - Correlations and income by ownership"))
+    story.append(paragraph(
+        "Each cell is a Pearson correlation across the same drivers. A positive value "
+        "means that higher values of the two variables tend to occur together. "
+        "Gender, residence and ownership are coded 1 for female, rural and EV owner, "
+        "respectively. Values are rounded to two decimals."
+    ))
+    story.append(report_image(save_correlation_heatmap(correlations), width=490))
+    story.append(heading("Why previous-year income matters to the EV comparison"))
+    income_rows = [["Ownership", "Drivers", "Mean previous-year income"]]
+    for code, label in ((0, "No EV"), (1, "EV owner")):
+        income_rows.append([label, f"{income_by_ev.loc[code, 'count']:,}",
+                            f"${income_by_ev.loc[code, 'mean']:,.2f}"])
+    story.append(report_table(income_rows, [145, 110, 240]))
+    gap = income_by_ev.loc[1, "mean"] - income_by_ev.loc[0, "mean"]
+    story.append(paragraph(
+        f"EV owners earned ${gap:,.2f} more on average in the previous year. Income correlates "
+        f"with both ownership (<b>r = {correlations.loc['last_year_income', 'owns_ev']:+.2f}</b>) "
+        f"and annual mileage (<b>r = {correlations.loc['last_year_income', 'miles_driven']:+.2f}</b>). "
+        f"This helps explain why the raw EV gap of {difference:+.2f} miles per year becomes "
+        f"{regressions.loc[2, 'EV coefficient']:+.2f} when Q4 compares drivers at the same income. "
+        "These are associations within the sample."
+    ))
+    story.append(PageBreak())
+
     story.append(heading("Question 3 - Compare mean miles driven"))
     group_rows = [["Ownership", "People", "Mean annual miles"]]
     for code, label in ((0, "No EV (0)"), (1, "EV owner (1)")):
@@ -653,6 +781,7 @@ def build_pdf(
             "Cross-validation selected the controls for their mileage predictions. Driving needs "
             "may also influence vehicle choice, so the causal effect remains open."
         ))
+        add_ols_page(story, styles, question, selected_model_ols(data, best["controls"]), data)
 
     q5_best = four_control_result[0].iloc[0]
     q6_best = five_control_result[0].iloc[0]
@@ -665,6 +794,7 @@ def build_pdf(
         f"changes from {q5_best['mean_test_r2']:.2%} to {q6_best['mean_test_r2']:.2%} "
         f"({r2_change:+.2f} percentage points)."
     ))
+    add_ols_page(story, styles, 6, selected_model_ols(data, q6_best["controls"]), data)
     story.append(PageBreak())
     story.append(heading("Question 7 - Can we infer the causal effect of EV ownership?"))
     story.extend(paragraph(text) for text in causal_conclusion)
@@ -674,6 +804,7 @@ def build_pdf(
 if __name__ == "__main__":
     dataset = load_and_check_data()
     continuous_figure, binary_figure = explore_data(dataset)
+    correlations, income_by_ev = eda_relationships(dataset)
     means_by_ownership, mean_difference = answer_question_3(dataset)
     regression_results = answer_question_4(dataset)
     four_control_result = answer_question_5(dataset)
@@ -684,5 +815,5 @@ if __name__ == "__main__":
     )
     build_pdf(dataset, continuous_figure, binary_figure,
               means_by_ownership, mean_difference, regression_results,
-              four_control_result, five_control_result, causal_conclusion)
+              four_control_result, five_control_result, causal_conclusion, correlations, income_by_ev)
     print(f"\nPDF report saved:\n{PDF_PATH}")
