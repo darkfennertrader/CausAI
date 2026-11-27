@@ -209,6 +209,7 @@ dependencies = [
     { name = "graphviz" },
     { name = "matplotlib" },
     { name = "pandas" },
+    { name = "pydagitty", extra = ["viz"] },
     { name = "reportlab" },
     { name = "scikit-learn" },
     { name = "seaborn" },
@@ -226,6 +227,7 @@ requires-dist = [
     { name = "graphviz", specifier = ">=0.21" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "pandas", specifier = ">=3.0.5" },
+    { name = "pydagitty", extras = ["viz"], specifier = ">=0.1.0" },
     { name = "reportlab", specifier = ">=5.1.1" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
     { name = "seaborn", specifier = ">=0.13.2" },
@@ -1693,6 +1695,20 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/1b/7d/92392ff7815c21062bea51aa7b87d45576f649f16458d78b7cf94b9ab2e6/pycparser-3.0.tar.gz", hash = "sha256:600f49d217304a5902ac3c37e1281c9fe94e4d0489de643a9504c5cdfdfc6b29", size = 103492, upload-time = "2026-01-21T14:26:51.89Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/c3/44f3fbbfa403ea2a7c779186dc20772604442dde72947e7d01069cbe98e3/pycparser-3.0-py3-none-any.whl", hash = "sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992", size = 48172, upload-time = "2026-01-21T14:26:50.693Z" },
+]
+
+[[package]]
+name = "pydagitty"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f2/f2/aaa18965d1166f898548c58e5ac0338275078934c5377efaa76d78fdeb28/pydagitty-0.1.0.tar.gz", hash = "sha256:af9671457e42ae5f91dffad6aaa1ed2575ce2c3468f8a2a16a27305631459e66", size = 124033, upload-time = "2026-08-19T12:31:56.083Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/19/c1/7540a329e965c3453a3f6bab37fcc65e259446307a02879f2ee164ff4556/pydagitty-0.1.0-py3-none-any.whl", hash = "sha256:ba7afce78736555f8b54d873a5c2fe9ec393caee70d879d9032432ca55963804", size = 46319, upload-time = "2026-08-19T12:31:54.711Z" },
+]
+
+[package.optional-dependencies]
+viz = [
+    { name = "graphviz" },
 ]
 
 [[package]]
