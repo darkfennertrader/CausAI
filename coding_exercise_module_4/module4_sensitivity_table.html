@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Module 4 Q6 | Sensitivity of annual mileage to omitted confounding</title>
+<style>body{font:1rem/1.5 system-ui,sans-serif;color:#17324d;max-width:58rem;margin:3rem auto;padding:0 1.25rem}h1{font-size:1.55rem}section{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:.5rem;white-space:nowrap}p{max-width:75ch}</style></head>
+<body><main><h1>Module 4 Q6 · Minimal sensitivity report</h1>
+<section aria-label="Sensitivity table"><table style='align:center'>
+<thead>
+<tr>
+	<th style="text-align:left;border-bottom: 1px solid transparent;border-top: 1px solid black"> </th>
+	<th colspan = 6 style="text-align:center;border-bottom: 1px solid black;border-top: 1px solid black"> Outcome: miles_driven</th>
+</tr>
+<tr>
+	<th style="text-align:left;border-top: 1px solid black"> Treatment </th>
+	<th style="text-align:right;border-top: 1px solid black"> Est. </th>
+	<th style="text-align:right;border-top: 1px solid black"> S.E. </th>
+	<th style="text-align:right;border-top: 1px solid black"> t-value </th>
+	<th style="text-align:right;border-top: 1px solid black"> R<sup>2</sup><sub>Y~D|X</sub> </th>
+	<th style="text-align:right;border-top: 1px solid black">  RV<sub>q = 1</sub> </th>
+	<th style="text-align:right;border-top: 1px solid black"> RV<sub>q = 1, &alpha; = 0.05</sub> </th>
+</tr>
+</thead>
+<tbody>
+ <tr>
+	<td style="text-align:left; border-bottom: 1px solid black"><i>owns_ev</i></td>
+	<td style="text-align:right;border-bottom: 1px solid black">-23.553697 </td>
+	<td style="text-align:right;border-bottom: 1px solid black">7.609068 </td>
+	<td style="text-align:right;border-bottom: 1px solid black">-3.0955 </td>
+	<td style="text-align:right;border-bottom: 1px solid black">0.0107% </td>
+	<td style="text-align:right;border-bottom: 1px solid black">1.0273% </td>
+	<td style="text-align:right;border-bottom: 1px solid black">0.3781% </td>
+</tr>
+</tbody>
+<tr>
+<td colspan = 7 style='text-align:right;border-top: 1px solid black;border-bottom: 1px solid transparent;font-size:11px'>Note: df = 89857; Bound ( 1x last_year_income ):  R<sup>2</sup><sub>Y~Z|X,D</sub> =  45.8954%, R<sup>2</sup><sub>D~Z|X</sub> =3.4065%</td>
+</tr>
+</table></section>
+<p>The table uses reduce=True to test the original EV coefficient against zero. Estimates and standard errors are in miles per year. The benchmark note gives the first (1×) income bound. RV is the robustness value.</p></main></body></html>
