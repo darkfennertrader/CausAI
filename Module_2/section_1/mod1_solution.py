@@ -1,4 +1,4 @@
-"""Run with .venv/bin/python section_1/mod1_solution.py to update Q5 and Q6 in the course report.
+"""Run .venv/bin/python Module_2/section_1/mod1_solution.py to update Q5–Q7.
 
 The PDF step uses pdftotext and mutool to preserve the other questions on reruns.
 """
@@ -25,22 +25,38 @@ CONTROLS = ["age", "env_consciousness_index", "gas_price", "last_year_income", "
 NAVY = colors.HexColor("#17324d")
 Q5_TITLE = "Question 5 – How does EV ownership affect annual mileage?"
 Q6_TITLE = "Question 6 – What does the regression assume about mileage?"
+Q7_TITLE = "Question 7 – Introducing treatment effect heterogeneity"
+FORMULA = "miles_driven ~ owns_ev + " + " + ".join(CONTROLS)
+INTERACTION = "owns_ev:urban_rural"
 
 
-def estimate_ate():
-    data = pd.read_csv(HERE / "data_EV_case.csv", usecols=["miles_driven", "owns_ev", *CONTROLS])
-    formula = "miles_driven ~ owns_ev + " + " + ".join(CONTROLS)
-    model = smf.ols(formula, data=data, missing="raise").fit()
-
+def paired_predictions(model, data):
     # Apply Q4 to the same drivers under both ownership scenarios.
     profiles = data[CONTROLS].copy()
     profiles["owns_ev"] = 1
     ev = model.predict(profiles)
     profiles["owns_ev"] = 0
     gasoline = model.predict(profiles)
+    return ev, gasoline
+
+
+def estimate_ate(data):
+    model = smf.ols(FORMULA, data=data, missing="raise").fit()
+    ev, gasoline = paired_predictions(model, data)
     differences = ev - gasoline
     np.testing.assert_allclose(differences, model.params["owns_ev"], rtol=1e-10)
     return model, ev.mean(), gasoline.mean(), differences.mean()
+
+
+def estimate_cates(data):
+    model = smf.ols(f"{FORMULA} + {INTERACTION}", data=data, missing="raise").fit()
+    # Estimate the rural sum jointly so its interval includes coefficient covariance.
+    contrasts = model.t_test(["owns_ev", f"owns_ev + {INTERACTION}", INTERACTION])
+    urban, rural, difference = contrasts.effect
+    np.testing.assert_allclose(rural - urban, difference)
+    ev, gasoline = paired_predictions(model, data)
+    np.testing.assert_allclose(ev - gasoline, urban + difference * data["urban_rural"], rtol=1e-10)
+    return contrasts
 
 
 def results_table(rows, widths):
@@ -58,17 +74,12 @@ def results_table(rows, widths):
     return table
 
 
-def fitted_cef():
-    # Keep the control vector and coefficients in the notation used in Q4.
+def formula_image(expression, width):
     buffer = BytesIO()
-    math_to_image(
-        r"$\widehat{\mathbb{E}}[Y\mid T,X_1]"
-        r"=\hat{\beta}_0+\hat{\beta}_1 T+\hat{\gamma}^{\top}X_1$",
-        buffer, format="png", dpi=500, color="#17324d",
-    )
+    math_to_image(expression, buffer, format="png", dpi=500, color="#17324d")
     buffer.seek(0)
     equation = Image(buffer)
-    equation.drawWidth = 218
+    equation.drawWidth = width
     equation.drawHeight = equation.drawWidth * equation.imageHeight / equation.imageWidth
     equation.spaceAfter = 10
     return equation
@@ -133,7 +144,64 @@ def question_6(model, width, heading, subheading, body):
     ]
 
 
-def write_results(path, page_number, model, ev_mean, gas_mean, ate):
+def question_7(model, contrasts, width, heading, subheading, body):
+    urban, rural, difference = contrasts.effect
+    labels = ["Urban (x = 0)", "Rural (x = 1)", "Rural minus urban"]
+    sign = "−" if difference < 0 else "+"
+    calculations = [f"{urban:.2f} {sign} {abs(difference):.2f} × {x}" for x in (0, 1)]
+    calculations.append("Interaction coefficient")
+    rows = [["Comparison", "Calculation", "Miles/year", "95% confidence interval"]]
+    for label, calculation, estimate, (low, high) in zip(
+        labels, calculations, contrasts.effect, contrasts.conf_int()
+    ):
+        rows.append([label, calculation, f"{estimate:+.2f}", f"{low:+.2f} to {high:+.2f}"])
+
+    return [
+        PageBreak(),
+        Paragraph(Q7_TITLE, heading),
+        Paragraph("<b>Is the Q5 regression appropriate for estimating a conditional average treatment "
+                  "effect (CATE)?</b> Only if we can assume the same average EV effect across the "
+                  "subgroups of interest. With no treatment interactions, Q5 allows different baseline "
+                  "mileage but forces every CATE to equal the ATE. It therefore predicts "
+                  f"<b>{model.params['owns_ev']:+.2f} miles per year</b> for both groups and cannot "
+                  "tell us whether the EV effect differs between urban and rural drivers.", body),
+        Paragraph("1. Allow the EV effect to differ between urban and rural drivers", subheading),
+        Paragraph("In the lecture’s notation, <b>Z</b> is the full adjustment set from Q3 "
+                  "(X<sub>1</sub> in Q4). Choose <b>X = urban_rural</b> to define the subgroup. "
+                  "The remaining controls are age, env_consciousness_index, gas_price and "
+                  "last_year_income. We keep all five controls and add one interaction, "
+                  "<b>owns_ev × urban_rural</b>.", body),
+        formula_image(r"$m(t,x,z_{-X})=\beta_0+\beta_1t+\gamma^\top z_{-X}"
+                      r"+\beta_6x+\beta_7(t\,x)$", 322),
+        Paragraph("Here t is EV ownership, x is 0 for urban drivers or 1 for rural drivers, and "
+                  "Z<sub>−X</sub> contains the other four controls. The term β<sub>6</sub>x allows "
+                  "different baseline mileage. The interaction β<sub>7</sub>tx allows different EV "
+                  "effects. Switching t from 0 to 1 at a fixed profile gives", body),
+        formula_image(r"$m(1,x,z_{-X})-m(0,x,z_{-X})=\beta_1+\beta_7x.$", 275),
+        Paragraph("2. Why does the outer average drop out?", subheading),
+        Paragraph("The other four controls affect predicted mileage equally under both ownership "
+                  "scenarios, so their terms cancel. Once we fix x, every driver in that subgroup "
+                  "has the same fitted difference. Averaging it over the remaining profiles within "
+                  "that subgroup gives the same number.", body),
+        formula_image(r"$\mathrm{CATE}(x)=\mathbb{E}_{Z_{-X}\mid X=x}"
+                      r"[\beta_1+\beta_7x]=\beta_1+\beta_7x.$", 300),
+        Paragraph("3. Example using the exercise data", subheading),
+        Paragraph(f"Refitting OLS on the same {int(model.nobs):,} drivers gives an <b>owns_ev</b> "
+                  f"coefficient of <b>{urban:+.2f}</b> for urban drivers. The interaction coefficient "
+                  f"of <b>{difference:+.2f}</b> measures the rural EV effect minus the urban EV effect.", body),
+        formula_image(rf"$\widehat{{\mathrm{{CATE}}}}(x)={urban:.2f}{difference:+.2f}x.$", 205),
+        results_table(rows, [width - 362, 118, 95, 149]),
+        Paragraph("<b>Interpretation.</b> Under Q4’s causal assumptions and this model, EV ownership "
+                  f"increases urban driving by an estimated {urban:.2f} miles per year. The rural "
+                  f"estimate is {rural:+.2f} miles, but its interval includes zero. The data support "
+                  "a difference between the two effects while leaving the direction of the rural effect "
+                  "uncertain.", body),
+        Paragraph("<b>For the population ATE</b>, we would still average the two subgroup effects "
+                  "using the urban and rural shares of the target population.", body),
+    ]
+
+
+def write_results(path, page_number, model, ev_mean, gas_mean, ate, contrasts):
     def footer(canvas, doc):
         canvas.setStrokeColor(colors.HexColor("#b8c8d7"))
         canvas.line(48, 50, A4[0] - 48, 50)
@@ -162,7 +230,8 @@ def write_results(path, page_number, model, ev_mean, gas_mean, ate):
                   "drivers in data_EV_case.csv. The fitted <b>conditional expectation function (CEF)</b> "
                   "predicts mean annual mileage (Y = miles_driven) for a given EV ownership status (T) and driver "
                   "profile (X<sub>1</sub>).", body),
-        fitted_cef(),
+        formula_image(r"$\widehat{\mathbb{E}}[Y\mid T,X_1]"
+                      r"=\hat{\beta}_0+\hat{\beta}_1 T+\hat{\gamma}^{\top}X_1$", 218),
         Paragraph("Here T is <b>owns_ev</b> (1 for EV, 0 for gasoline). X<sub>1</sub> contains the five "
                   f"controls from Q4 in their original units ({', '.join(CONTROLS)}).", body),
         table,
@@ -178,6 +247,7 @@ def write_results(path, page_number, model, ev_mean, gas_mean, ate):
         Preformatted(model.summary().as_text(), output),
     ]
     story.extend(question_6(model, doc.width - 12, heading, subheading, body))
+    story.extend(question_7(model, contrasts, doc.width - 12, heading, subheading, body))
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
 
 
@@ -186,33 +256,38 @@ def pdf_pages(path):
     return text.rstrip("\f").split("\f")
 
 
-def update_report(model, ev_mean, gas_mean, ate):
+def update_report(model, ev_mean, gas_mean, ate, contrasts):
     pages = pdf_pages(REPORT)
     index = next((i for i, page in enumerate(pages) if Q5_TITLE in page), len(pages))
     end = index
-    for title in (Q5_TITLE, Q6_TITLE):
+    titles = (Q5_TITLE, Q6_TITLE, Q7_TITLE)
+    for title in titles:
         if end < len(pages) and title in pages[end]:
             end += 1
     with TemporaryDirectory(dir=HERE) as folder:
-        question = Path(folder) / "q5-q6.pdf"
+        question = Path(folder) / "q5-q7.pdf"
         combined = Path(folder) / "combined.pdf"
-        write_results(question, index + 1, model, ev_mean, gas_mean, ate)
+        write_results(question, index + 1, model, ev_mean, gas_mean, ate, contrasts)
         command = ["mutool", "merge", "-o", combined, REPORT, f"1-{index}", question]
         if end < len(pages):
             command.extend([REPORT, f"{end + 1}-{len(pages)}"])
         subprocess.run(command, check=True)
         updated = pdf_pages(combined)
-        if Q5_TITLE not in updated[index] or Q6_TITLE not in updated[index + 1]:
-            raise ValueError("Expected consecutive pages for Questions 5 and 6.")
-        if updated[:index] != pages[:index] or updated[index + 2:] != pages[end:]:
+        if any(title not in updated[index + i] for i, title in enumerate(titles)):
+            raise ValueError("Expected consecutive pages for Questions 5, 6 and 7.")
+        if updated[:index] != pages[:index] or updated[index + len(titles):] != pages[end:]:
             raise ValueError("Other questions changed during the PDF merge.")
         combined.replace(REPORT)
 
 
 if __name__ == "__main__":
-    model, ev_mean, gas_mean, ate = estimate_ate()
+    data = pd.read_csv(HERE / "data_EV_case.csv", usecols=["miles_driven", "owns_ev", *CONTROLS])
+    model, ev_mean, gas_mean, ate = estimate_ate(data)
+    contrasts = estimate_cates(data)
     print(model.summary())
     print(f"Mean predicted miles with an EV = {ev_mean:,.4f}")
     print(f"Mean predicted miles with a gasoline car = {gas_mean:,.4f}")
     print(f"Estimated ATE = {ate:+.4f} miles per driver per year")
-    update_report(model, ev_mean, gas_mean, ate)
+    print("Q7 contrasts in order: urban, rural, rural minus urban")
+    print(contrasts)
+    update_report(model, ev_mean, gas_mean, ate, contrasts)
